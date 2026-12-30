@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Air Strings — Hand Figure</title>
 <style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:#04070c;color:#fff;font-family:Inter,system-ui,sans-serif;overflow:hidden}
@@ -25,8 +25,8 @@ button.ghost{background:transparent;color:#fff;border:1px solid rgba(255,255,255
 <div id="panel"><div class="t">▸ tracking data</div><div id="panelBody">—</div></div>
 <div id="bar"><div id="notes"></div><span id="info">0 hands · — fps</span><button id="soundBtn" class="ghost">🔇 Sound</button><button id="demoBtn">Demo</button><button id="camBtn">Camera</button></div>
 </div>
-<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" integrity="sha384-oHwoZ9HyKv5ark5VOH+XWdbNfmhYtptAOBuV8plz6mAfXvTA6d8fULuYllWouEK2" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3.1675466862/camera_utils.js" integrity="sha384-q1KhAZhJcJXr3zfC3Tz07pBqQSabwFIZhXlmlUAB8s0zk4ETWERkIKGBCFQ5Jc3e" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script>
 const video=document.getElementById('cam'),statusEl=document.getElementById('status'),info=document.getElementById('info'),
 promptEl=document.getElementById('prompt'),panelBody=document.getElementById('panelBody'),notesEl=document.getElementById('notes');
@@ -159,12 +159,12 @@ function drawStrings(t){
 function updatePanel(){
   const pinch=handsPx.map(h=>{if(!h)return'—';const hs=Math.hypot(h[0].x-h[9].x,h[0].y-h[9].y)||1;
     return (Math.hypot(h[4].x-h[8].x,h[4].y-h[8].y)/hs).toFixed(2)}).join(' / ');
-  panelBody.innerHTML=
-   `<span class="dim">mode</span> <b>${demo?'DEMO':'CAMERA'}</b> · <b>${fps}</b> fps<br>`+
-   `<span class="dim">hands</span> <b>${handsSeen}/2</b> · <span class="dim">pinch</span> <b>${pinch}</b><br>`+
-   `<span class="dim">strings</span> <b>${strings.map(s=>s.len?Math.round(s.len):'—').join(' ')}</b> px<br>`+
-   `<span class="dim">last note</span> <b>${lastNote}</b>${lastFreq?' · '+lastFreq.toFixed(1)+' Hz':''}<br>`+
-   `<span class="dim">pluck</span> <b>${lastHow}</b> · <span class="dim">total</span> <b>${plucks}</b>`;
+  panelBody.replaceChildren(...[
+   `mode ${demo?'DEMO':'CAMERA'} \u00b7 ${fps|0} fps`,
+   `hands ${handsSeen}/2 \u00b7 pinch ${pinch}`,
+   `strings ${strings.map(s=>s.len?Math.round(s.len):'\u2014').join(' ')} px`,
+   `last note ${lastNote}${lastFreq?' \u00b7 '+lastFreq.toFixed(1)+' Hz':''}`,
+   `pluck ${lastHow} \u00b7 total ${plucks|0}`].flatMap((line,i,a)=>i<a.length-1?[line,document.createElement('br')]:[line]));
   info.textContent=`${handsSeen} hand${handsSeen===1?'':'s'} · ${plucks} plucks · ${fps} fps`;
   promptEl.style.opacity=handsSeen>=2?0:1;
 }
@@ -183,7 +183,7 @@ async function startCamera(){
     statusEl.textContent='MediaPipe CDN unreachable · demo mode';startDemo();return}
   statusEl.textContent='MediaPipe Hands · requesting camera…';
   try{
-    if(!hands){hands=new Hands({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`});
+    if(!hands){hands=new Hands({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${f}`});
       hands.setOptions({maxNumHands:2,modelComplexity:1,minDetectionConfidence:.6,minTrackingConfidence:.6});
       hands.onResults(onResults);}
     if(camUtils){try{await camUtils.stop()}catch(e){}}
@@ -232,7 +232,7 @@ addEventListener('pointerup',()=>mouse.down=false);
 addEventListener('keydown',e=>{if(e.key>='1'&&e.key<='5')pluck(strings[+e.key-1],1,'key '+e.key);
   if(e.key===' '){e.preventDefault();setSound(!soundOn)}});
 
-if(new URLSearchParams(location.search).has('demo'))startDemo();else startCamera();
+startDemo();statusEl.textContent='Demo · tap Camera to use your hand (video stays on-device)';
 function loop(t){
   requestAnimationFrame(loop);frames++;
   if(t-fpsT>1000){fps=frames;frames=0;fpsT=t}

@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Hand Figure</title>
 <style>
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:#050607;color:#fff;font-family:Inter,system-ui,sans-serif;overflow:hidden}
@@ -16,13 +16,13 @@ button{background:#fff;color:#000;border:0;border-radius:999px;padding:8px 14px;
 @media(max-width:640px){#bar{font-size:11px;max-width:96vw;overflow:auto}}
 </style></head><body><div id="wrap">
 <video id="cam" playsinline muted></video><canvas id="skeleton"></canvas>
-<div class="hud"><b>Hand Figure</b><span id="status">MediaPipe Hands · starting…</span></div><a href="strings.html" style="position:absolute;right:18px;top:16px;z-index:6;color:#fff">Strings</a>a>
-<div id="prompt"><div class="ru">Покажите руку к кадр</div><div class="en">Show your hand to the frame · 1–5 fingers</div></div>
+<div class="hud"><b>Hand Figure</b><span id="status">MediaPipe Hands · starting…</span></div>
+<div id="prompt"><div class="en">Show your hand to the frame · 1–5 fingers</div></div>
 <div id="bar"><div id="fingers"><div class="f">1</div><div class="f">2</div><div class="f">3</div><div class="f">4</div><div class="f">5</div></div><span id="info">0 hands · — fps</span><button id="demoBtn">Demo</button><button id="camBtn">Camera</button></div>
 </div>
-<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js" integrity="sha384-qOkzR5Ke/XkQxuGVJ9hpFEpDlcoLtWwVYhnJf06cLIZa2vaIptSqaubivErzmD5O" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" integrity="sha384-oHwoZ9HyKv5ark5VOH+XWdbNfmhYtptAOBuV8plz6mAfXvTA6d8fULuYllWouEK2" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3.1675466862/camera_utils.js" integrity="sha384-q1KhAZhJcJXr3zfC3Tz07pBqQSabwFIZhXlmlUAB8s0zk4ETWERkIKGBCFQ5Jc3e" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script>
 const video=document.getElementById('cam'),statusEl=document.getElementById('status'),info=document.getElementById('info'),promptEl=document.getElementById('prompt');
 const sk=document.getElementById('skeleton'),sx=sk.getContext('2d');
@@ -92,7 +92,7 @@ let hands,camUtils;
 async function startCamera(){
   demo=false;statusEl.textContent='MediaPipe Hands · requesting camera…';
   try{
-    if(!hands){hands=new Hands({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`});
+    if(!hands){hands=new Hands({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${f}`});
       hands.setOptions({maxNumHands:2,modelComplexity:1,minDetectionConfidence:.6,minTrackingConfidence:.6});
       hands.onResults(onResults);}
     camUtils=new Camera(video,{onFrame:async()=>{if(!demo)await hands.send({image:video})},width:1280,height:720});
@@ -103,7 +103,7 @@ function startDemo(){demo=true;handsSeen=1;statusEl.textContent='Demo mode · mo
 document.getElementById('demoBtn').onclick=startDemo;
 document.getElementById('camBtn').onclick=startCamera;
 resize();
-if(new URLSearchParams(location.search).has('demo'))startDemo();else startCamera();
+startDemo();statusEl.textContent='Demo · tap Camera to use your hand (video stays on-device)';
 function loop(t){
   requestAnimationFrame(loop);frames++;if(t-fpsT>1000){fps=frames;frames=0;fpsT=t;updateHUD(lastCount)}
   if(demo){
@@ -128,4 +128,3 @@ function loop(t){
 requestAnimationFrame(loop);
 window.__handFigure={get demo(){return demo},get count(){return lastCount},setDemo(n){demo=true;demoCount=n;demoT=performance.now()}};
 </script></body></html>
-<a href="strings.html"
