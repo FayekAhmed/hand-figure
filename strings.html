@@ -1,0 +1,248 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Air Strings — Hand Figure</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#04070c;color:#fff;font-family:Inter,system-ui,sans-serif;overflow:hidden}
+#wrap{position:fixed;inset:0;background:radial-gradient(1100px 650px at 50% 0%,#12263f,#04070c 68%)}
+video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);opacity:.9}
+#stage{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.hud{position:absolute;left:18px;top:16px;z-index:5;text-shadow:0 2px 14px #000;pointer-events:none}
+.hud b{font-size:15px;letter-spacing:.14em;text-transform:uppercase}.hud span{display:block;opacity:.75;font-size:12px;margin-top:4px}
+#prompt{position:absolute;left:50%;top:8%;transform:translateX(-50%);z-index:5;text-align:center;text-shadow:0 2px 18px #000;transition:opacity .4s;pointer-events:none;width:94vw}
+#prompt .big{font-size:clamp(22px,4vw,38px);font-weight:650}#prompt .sub{opacity:.8;margin-top:6px;font-size:14px}
+#panel{position:absolute;right:16px;bottom:16px;z-index:6;background:rgba(6,12,20,.62);backdrop-filter:blur(10px);border:1px solid rgba(124,255,107,.35);border-radius:12px;padding:10px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;line-height:1.65;min-width:196px;text-shadow:none}
+#panel .t{color:#7cff6b;letter-spacing:.12em;font-size:10px;text-transform:uppercase;margin-bottom:2px}
+#panel b{color:#fff;font-weight:600}#panel .dim{opacity:.62}
+#bar{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);z-index:6;display:flex;gap:10px;align-items:center;background:rgba(10,14,18,.55);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.14);padding:10px 14px;border-radius:999px;font-size:13px;white-space:nowrap}
+button{background:#fff;color:#000;border:0;border-radius:999px;padding:8px 14px;font-weight:650;cursor:pointer}
+button.ghost{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.4)}
+#notes{display:flex;gap:6px}.n{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;border:1px solid rgba(255,255,255,.35);opacity:.55;font-size:11px;transition:all .12s}
+.n.on{background:#7cff6b;color:#000;opacity:1;border-color:transparent;transform:scale(1.18)}
+@media(max-width:680px){#bar{font-size:11px;max-width:96vw;overflow:auto;bottom:12px;left:12px;transform:none}#panel{bottom:76px;font-size:10.5px;min-width:168px}}
+</style></head><body><div id="wrap">
+<video id="cam" playsinline muted></video><canvas id="stage"></canvas>
+<div class="hud"><b>Air Strings</b><span id="status">MediaPipe Hands · starting…</span></div>
+<div id="prompt"><div class="big">Playing strings in mid air</div><div class="sub">Two hands up — strings stretch fingertip to fingertip · cross a string or pinch to pluck</div></div>
+<div id="panel"><div class="t">▸ tracking data</div><div id="panelBody">—</div></div>
+<div id="bar"><div id="notes"></div><span id="info">0 hands · — fps</span><button id="soundBtn" class="ghost">🔇 Sound</button><button id="demoBtn">Demo</button><button id="camBtn">Camera</button></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script>
+const video=document.getElementById('cam'),statusEl=document.getElementById('status'),info=document.getElementById('info'),
+promptEl=document.getElementById('prompt'),panelBody=document.getElementById('panelBody'),notesEl=document.getElementById('notes');
+const cv=document.getElementById('stage'),ctx=cv.getContext('2d');
+let W=innerWidth,H=innerHeight,DPR=Math.min(devicePixelRatio||1,2);
+function resize(){W=innerWidth;H=innerHeight;DPR=Math.min(devicePixelRatio||1,2);cv.width=W*DPR;cv.height=H*DPR}
+addEventListener('resize',resize);resize();
+
+// 5 strings, one per finger pair, C major pentatonic — always consonant
+const FINGERS=[4,8,12,16,20],FNAMES=['thumb','index','middle','ring','pinky'];
+const NOTES=[{n:'C4',f:261.63,c:'#7cff6b'},{n:'D4',f:293.66,c:'#4fe3ff'},{n:'E4',f:329.63,c:'#ffe14f'},{n:'G4',f:392.00,c:'#ff9a3d'},{n:'A4',f:440.00,c:'#ff4fd8'}];
+NOTES.forEach(o=>{const d=document.createElement('div');d.className='n';d.textContent=o.n;d.style.borderColor=o.c;notesEl.appendChild(d);o.el=d});
+const strings=NOTES.map((o,i)=>({i,...o,amp:0,phase:0,lastPluck:0,len:0,a:null,b:null}));
+const CONN=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+
+// ---- WebAudio Karplus–Strong plucked string ----
+let AC=null,master=null,soundOn=false;
+function ensureAudio(){
+  if(AC){if(AC.state==='suspended')AC.resume();return}
+  try{AC=new (window.AudioContext||window.webkitAudioContext)();
+    master=AC.createGain();master.gain.value=.8;
+    const comp=AC.createDynamicsCompressor();master.connect(comp);comp.connect(AC.destination);
+    // gentle space
+    const delay=AC.createDelay(1);delay.delayTime.value=.27;
+    const fb=AC.createGain();fb.gain.value=.28;const wet=AC.createGain();wet.gain.value=.16;
+    master.connect(delay);delay.connect(fb);fb.connect(delay);delay.connect(wet);wet.connect(comp);
+  }catch(e){}
+}
+function pluckSound(freq,vel=1){
+  if(!soundOn||!AC)return;
+  const sr=AC.sampleRate,N=Math.max(2,Math.round(sr/freq)),dur=2.2,len=Math.floor(sr*dur);
+  const buf=AC.createBuffer(1,len,sr),d=buf.getChannelData(0);
+  let ring=new Float32Array(N);for(let i=0;i<N;i++)ring[i]=Math.random()*2-1;
+  let idx=0;const damp=.996-Math.min(.004,freq/90000);
+  for(let i=0;i<len;i++){const cur=ring[idx],nxt=ring[(idx+1)%N];const v=damp*.5*(cur+nxt);ring[idx]=v;d[i]=cur*Math.pow(1-i/len,.6);idx=(idx+1)%N}
+  const src=AC.createBufferSource();src.buffer=buf;
+  const g=AC.createGain();g.gain.value=.5*vel;
+  const lp=AC.createBiquadFilter();lp.type='lowpass';lp.frequency.value=3800;
+  src.connect(lp);lp.connect(g);g.connect(master);src.start();
+}
+const soundBtn=document.getElementById('soundBtn');
+function setSound(on){soundOn=on;if(on)ensureAudio();soundBtn.textContent=on?'🔊 Sound':'🔇 Sound';soundBtn.classList.toggle('ghost',!on)}
+soundBtn.onclick=()=>setSound(!soundOn);
+addEventListener('pointerdown',()=>{if(soundOn)ensureAudio()},{passive:true});
+
+// ---- state ----
+let handsPx=[null,null],prevTips=[null,null],pinchWas=[false,false],handsSeen=0,plucks=0,lastNote='—',lastFreq=0,lastHow='—';
+let fps=0,frames=0,fpsT=performance.now(),lastPanel=0,demo=false,mouse={x:.68,y:.45,down:false};
+const ripples=[];
+function pluck(s,vel=1,how='cross'){
+  const now=performance.now();if(now-s.lastPluck<130)return;
+  s.lastPluck=now;s.amp=Math.min(26,10+16*vel);s.phase=0;plucks++;lastNote=s.n;lastFreq=s.f;lastHow=how;
+  pluckSound(s.f,vel);
+  s.el.classList.add('on');setTimeout(()=>s.el.classList.remove('on'),220);
+  if(s.a&&s.b)ripples.push({x:(s.a.x+s.b.x)/2,y:(s.a.y+s.b.y)/2,r:6,a:.85,c:s.c});
+}
+function segInt(p1,p2,p3,p4){
+  const d=(p2.x-p1.x)*(p4.y-p3.y)-(p2.y-p1.y)*(p4.x-p3.x);if(!d)return false;
+  const t=((p3.x-p1.x)*(p4.y-p3.y)-(p3.y-p1.y)*(p4.x-p3.x))/d;
+  const u=((p3.x-p1.x)*(p2.y-p1.y)-(p3.y-p1.y)*(p2.x-p1.x))/d;
+  return t>0&&t<1&&u>0.04&&u<0.96;
+}
+function processHands(hands){ // hands: array of 21-pt arrays in px, or nulls
+  handsPx=hands;handsSeen=hands.filter(Boolean).length;
+  const tips=hands.map(h=>h?FINGERS.map(i=>h[i]):null);
+  const both=tips[0]&&tips[1];
+  strings.forEach((s,i)=>{s.a=both?tips[0][i]:null;s.b=both?tips[1][i]:null;
+    s.len=both?Math.hypot(s.b.x-s.a.x,s.b.y-s.a.y):0});
+  if(both&&prevTips[0]&&prevTips[1]){
+    // pluck: any fingertip's motion segment crosses a string it doesn't anchor
+    for(let h=0;h<2;h++)for(let f=0;f<5;f++){
+      const p0=prevTips[h][f],p1=tips[h][f];if(!p0||!p1)continue;
+      const speed=Math.hypot(p1.x-p0.x,p1.y-p0.y);if(speed<3)continue;
+      strings.forEach((s,i)=>{if(i!==f&&s.a&&s.b&&segInt(p0,p1,s.a,s.b))pluck(s,Math.min(1,speed/38),'cross · '+FNAMES[f])});
+    }
+  }
+  // pinch pluck: thumb–index closes -> pluck nearest string to pinch point
+  hands.forEach((h,hi)=>{
+    if(!h){pinchWas[hi]=false;return}
+    const handSize=Math.hypot(h[0].x-h[9].x,h[0].y-h[9].y)||1;
+    const pd=Math.hypot(h[4].x-h[8].x,h[4].y-h[8].y)/handSize;
+    const pinching=pd<.34;
+    if(pinching&&!pinchWas[hi]&&both){
+      const px=(h[4].x+h[8].x)/2,py=(h[4].y+h[8].y)/2;let best=null,bd=1e9;
+      strings.forEach(s=>{if(!s.a)return;const mx=(s.a.x+s.b.x)/2,my=(s.a.y+s.b.y)/2,d=Math.hypot(mx-px,my-py);if(d<bd){bd=d;best=s}});
+      if(best)pluck(best,.95,'pinch');
+    }
+    pinchWas[hi]=pinching;
+  });
+  prevTips=tips;
+}
+
+// ---- drawing ----
+function drawHand(h){
+  ctx.strokeStyle='rgba(255,45,45,.9)';ctx.lineWidth=2;ctx.beginPath();
+  CONN.forEach(([a,b])=>{ctx.moveTo(h[a].x,h[a].y);ctx.lineTo(h[b].x,h[b].y)});ctx.stroke();
+  h.forEach((p,i)=>{const tip=FINGERS.includes(i);
+    ctx.fillStyle=tip?'#b6ff9e':'#3dff4f';ctx.shadowColor='#3dff4f';ctx.shadowBlur=tip?14:7;
+    ctx.beginPath();ctx.arc(p.x,p.y,tip?5:3.4,0,7);ctx.fill();ctx.shadowBlur=0});
+}
+function drawStrings(t){
+  strings.forEach(s=>{
+    if(!s.a||!s.b)return;
+    s.phase+=.55;s.amp*=.94;if(s.amp<.05)s.amp=0;
+    const dx=s.b.x-s.a.x,dy=s.b.y-s.a.y,len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len;
+    for(const [w,alpha,blur] of [[5,.16,18],[2.2,.95,10]]){
+      ctx.strokeStyle=s.c;ctx.globalAlpha=alpha;ctx.lineWidth=w;ctx.shadowColor=s.c;ctx.shadowBlur=blur;
+      ctx.beginPath();
+      const SEG=42;
+      for(let k=0;k<=SEG;k++){const u=k/SEG;
+        const off=s.amp*Math.sin(Math.PI*u)*Math.sin(s.phase)*Math.sin(Math.PI*u*1.0)
+                 +s.amp*.35*Math.sin(2*Math.PI*u)*Math.cos(s.phase*1.7);
+        const x=s.a.x+dx*u+nx*off,y=s.a.y+dy*u+ny*off;
+        k?ctx.lineTo(x,y):ctx.moveTo(x,y)}
+      ctx.stroke();ctx.shadowBlur=0;ctx.globalAlpha=1;
+    }
+    // beam glow at anchors
+    [s.a,s.b].forEach(p=>{const g=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,22);
+      g.addColorStop(0,s.c+'cc');g.addColorStop(1,s.c+'00');ctx.fillStyle=g;
+      ctx.beginPath();ctx.arc(p.x,p.y,22,0,7);ctx.fill()});
+    // note label at midpoint
+    ctx.fillStyle='rgba(255,255,255,.85)';ctx.font='600 11px ui-monospace,monospace';ctx.textAlign='center';
+    ctx.fillText(s.n,(s.a.x+s.b.x)/2,(s.a.y+s.b.y)/2-10-Math.abs(s.amp)*.4);
+  });
+  for(let i=ripples.length-1;i>=0;i--){const r=ripples[i];r.r+=3.2;r.a*=.9;
+    if(r.a<.03){ripples.splice(i,1);continue}
+    ctx.strokeStyle=r.c;ctx.globalAlpha=r.a;ctx.lineWidth=2;
+    ctx.beginPath();ctx.arc(r.x,r.y,r.r,0,7);ctx.stroke();ctx.globalAlpha=1}
+}
+function updatePanel(){
+  const pinch=handsPx.map(h=>{if(!h)return'—';const hs=Math.hypot(h[0].x-h[9].x,h[0].y-h[9].y)||1;
+    return (Math.hypot(h[4].x-h[8].x,h[4].y-h[8].y)/hs).toFixed(2)}).join(' / ');
+  panelBody.innerHTML=
+   `<span class="dim">mode</span> <b>${demo?'DEMO':'CAMERA'}</b> · <b>${fps}</b> fps<br>`+
+   `<span class="dim">hands</span> <b>${handsSeen}/2</b> · <span class="dim">pinch</span> <b>${pinch}</b><br>`+
+   `<span class="dim">strings</span> <b>${strings.map(s=>s.len?Math.round(s.len):'—').join(' ')}</b> px<br>`+
+   `<span class="dim">last note</span> <b>${lastNote}</b>${lastFreq?' · '+lastFreq.toFixed(1)+' Hz':''}<br>`+
+   `<span class="dim">pluck</span> <b>${lastHow}</b> · <span class="dim">total</span> <b>${plucks}</b>`;
+  info.textContent=`${handsSeen} hand${handsSeen===1?'':'s'} · ${plucks} plucks · ${fps} fps`;
+  promptEl.style.opacity=handsSeen>=2?0:1;
+}
+
+// ---- MediaPipe ----
+let hands=null,camUtils=null;
+function onResults(res){
+  const all=res.multiHandLandmarks||[];
+  const px=[null,null];
+  all.slice(0,2).forEach((lm,i)=>{px[i]=lm.map(p=>({x:(1-p.x)*W,y:p.y*H}))});
+  processHands(px);
+}
+async function startCamera(){
+  demo=false;video.style.opacity=.9;
+  if(typeof Hands==='undefined'||typeof Camera==='undefined'){
+    statusEl.textContent='MediaPipe CDN unreachable · demo mode';startDemo();return}
+  statusEl.textContent='MediaPipe Hands · requesting camera…';
+  try{
+    if(!hands){hands=new Hands({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`});
+      hands.setOptions({maxNumHands:2,modelComplexity:1,minDetectionConfidence:.6,minTrackingConfidence:.6});
+      hands.onResults(onResults);}
+    if(camUtils){try{await camUtils.stop()}catch(e){}}
+    camUtils=new Camera(video,{onFrame:async()=>{if(!demo)await hands.send({image:video})},width:1280,height:720});
+    await camUtils.start();statusEl.textContent='MediaPipe Hands · 2 hands · live';
+  }catch(e){statusEl.textContent='Camera unavailable · demo mode';startDemo()}
+}
+// ---- demo: mouse hand + auto hand ----
+function fakeHand(cx,cy,spread,rot,pinchAmt){
+  const pts=new Array(21);const palm={x:cx,y:cy+spread*1.15};
+  pts[0]=palm;
+  const bases=[[-.62,.28],[-.42,-.18],[-.14,-.3],[.16,-.28],[.44,-.12]]; // thumb..pinky knuckles rel
+  const lens=[.62,1.0,1.14,1.02,.78];
+  FINGERS.forEach((tipIdx,f)=>{
+    let bx=cx+bases[f][0]*spread,by=cy+bases[f][1]*spread;
+    let tx=bx+Math.sin(rot+(f-2)*.34)*spread*lens[f]*(f===0?.8:1);
+    let ty=by-Math.cos(rot+(f-2)*.3)*spread*lens[f];
+    if(pinchAmt>0&&(f===0||f===1)){const mx=(cx-spread*.55),my=cy-spread*.75;
+      tx+=(mx-tx)*pinchAmt;ty+=(my-ty)*pinchAmt}
+    const chain=f===0?[1,2,3,4]:[5+(f-1)*4,6+(f-1)*4,7+(f-1)*4,tipIdx];
+    chain.forEach((idx,k)=>{const u=(k+1)/4;
+      pts[idx]={x:palm.x+(tx-palm.x)*Math.pow(u,.85)+(bx-palm.x)*.25*(1-u),
+                y:palm.y+(ty-palm.y)*Math.pow(u,.85)+(by-palm.y)*.25*(1-u)}});
+  });
+  return pts;
+}
+let demoPinch=0;
+function demoFrame(t){
+  const spread=Math.min(W,H)*.16;
+  const mx=mouse.x*W,my=mouse.y*H;
+  demoPinch+=((mouse.down?1:0)-demoPinch)*.25;
+  const handA=fakeHand(mx,my,spread,Math.sin(t/1400)*.25,demoPinch);
+  const ax=W*(.24+.1*Math.sin(t/2100)),ay=H*(.46+.16*Math.sin(t/1700+1.3));
+  const handB=fakeHand(ax,ay,spread*.92,Math.sin(t/1200+2)*.4,0);
+  processHands([handA,handB]);
+  // idle demo arpeggio so the strings visibly/soundingly play hands-free
+  if(t-lastDemoArp>1500){lastDemoArp=t;pluck(strings[arpIdx++%5],.85,'demo arp')}
+}
+let lastDemoArp=0,arpIdx=0;
+function startDemo(){demo=true;statusEl.textContent='Demo · move mouse across strings · hold click = pinch · keys 1–5';video.style.opacity=.12}
+document.getElementById('demoBtn').onclick=startDemo;
+document.getElementById('camBtn').onclick=startCamera;
+addEventListener('pointermove',e=>{mouse.x=e.clientX/W;mouse.y=e.clientY/H});
+addEventListener('pointerdown',e=>{mouse.down=true;mouse.x=e.clientX/W;mouse.y=e.clientY/H});
+addEventListener('pointerup',()=>mouse.down=false);
+addEventListener('keydown',e=>{if(e.key>='1'&&e.key<='5')pluck(strings[+e.key-1],1,'key '+e.key);
+  if(e.key===' '){e.preventDefault();setSound(!soundOn)}});
+
+if(new URLSearchParams(location.search).has('demo'))startDemo();else startCamera();
+function loop(t){
+  requestAnimationFrame(loop);frames++;
+  if(t-fpsT>1000){fps=frames;frames=0;fpsT=t}
+  if(demo)demoFrame(t);
+  ctx.setTransform(DPR,0,0,DPR,0,0);ctx.clearRect(0,0,W,H);
+  drawStrings(t);
+  handsPx.forEach(h=>{if(h)drawHand(h)});
+  if(t-lastPanel>150){lastPanel=t;updatePanel();}
+}
+requestAnimationFrame(loop);
+window.__airStrings={get demo(){return demo},get plucks(){return plucks},get hands(){return handsSeen},
+  pluck:i=>pluck(strings[i],1,'test'),strings:()=>strings.map(s=>({n:s.n,len:Math.round(s.len),amp:+s.amp.toFixed(1)}))};
+</script></body></html>
