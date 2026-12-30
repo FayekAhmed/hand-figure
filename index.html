@@ -16,7 +16,7 @@ button{background:#fff;color:#000;border:0;border-radius:999px;padding:8px 14px;
 @media(max-width:640px){#bar{font-size:11px;max-width:96vw;overflow:auto}}
 </style></head><body><div id="wrap">
 <video id="cam" playsinline muted></video><canvas id="skeleton"></canvas>
-<div class="hud"><b>Hand Figure</b><span id="status">MediaPipe Hands · starting…</span></div>
+<div class="hud"><b>Hand Figure</b><span id="status">MediaPipe Hands · starting…</span></div><a href="strings.html" style="position:absolute;right:18px;top:16px;z-index:6;color:#fff">Strings</a>a>
 <div id="prompt"><div class="ru">Покажите руку к кадр</div><div class="en">Show your hand to the frame · 1–5 fingers</div></div>
 <div id="bar"><div id="fingers"><div class="f">1</div><div class="f">2</div><div class="f">3</div><div class="f">4</div><div class="f">5</div></div><span id="info">0 hands · — fps</span><button id="demoBtn">Demo</button><button id="camBtn">Camera</button></div>
 </div>
@@ -128,3 +128,4 @@ function loop(t){
 requestAnimationFrame(loop);
 window.__handFigure={get demo(){return demo},get count(){return lastCount},setDemo(n){demo=true;demoCount=n;demoT=performance.now()}};
 </script></body></html>
+<a href="strings.html" 
